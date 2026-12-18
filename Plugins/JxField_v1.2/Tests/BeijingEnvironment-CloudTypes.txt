@@ -1,0 +1,42 @@
+Beijing01 云型切换
+
+入口：运行 Beijing01 → 天气与环境 → 云层 → 云型。
+可选：积云、层云、层积云。关闭体积云时，云型选择框禁用；重新开启后恢复所选云型。
+
+形态说明
+积云：较厚、边缘起伏明显的团块云。
+层云：较平薄、横向连续铺展的云层。
+层积云：成片分布的团块结构，厚度介于前两者之间。
+这些选项是基于现有 UltraDynamicSky 体积云资源的展示预设，通过云层厚度、三维侵蚀细节、噪声尺度和形态纹理切换实现，不是从 NC 中推导的气象云种。
+
+交互行为
+切换云型不改变用户设置的云量、云底高度、降水、光照和环境时间，也不改变数据播放状态。
+白天、夜晚、雨天、雪天预设保留当前云型。
+云量和高度继续独立调节；低云量时层云也可呈现断开的薄云片，增加云量后可得到较连续的云幕。
+切换形态后，等待数帧让体积云的时间累积稳定。
+运行时修改用于演示，停止运行后恢复关卡保存值。
+
+实际画面验收
+对比条件：Beijing01，同一天空视角，2025-06-21 当地中午，云量 60%，云底 1500 米，数据时间 4500 秒。
+积云、层云、层积云已分别查看实际渲染截图，并确认形态差异。
+关闭体积云、重新开启及重新进入同一云型的画面已复查。
+18 组云型相关运行时检查通过；20 组原有中文面板回归检查通过。
+六个 NC 文件的 SHA-256 校验值均保持不变。
+
+证据（相对项目根目录）
+Saved/BeijingEnvironment/visual-qa/cloud_type_cumulus.png
+Saved/BeijingEnvironment/visual-qa/cloud_type_stratus.png
+Saved/BeijingEnvironment/visual-qa/cloud_type_stratocumulus.png
+Saved/BeijingEnvironment/visual-qa/cloud_types_off.png
+Saved/BeijingEnvironment/visual-qa/cloud_stratus_reenabled.png
+Saved/BeijingEnvironment/visual-qa/cloud-types-verification.json
+Saved/BeijingEnvironment/visual-qa/runtime-panel-verification.json
+
+云层丰富度增强（2026-11-18）
+积云与层积云使用主云层加低消光补充云层，提供不同尺度、厚薄和疏密变化；层云保持单层平薄铺展。
+三种云型分别配置高频细节、噪声扭曲和形态纹理细节，避免全部采用同一套边缘细节。
+白天默认云量由 30% 调整为 35%，夜晚由 20% 调整为 25%；雨雪仍为 95%。云底默认仍为 1500 米，现有中文面板入口不变。
+关闭体积云时同时关闭补充云层和薄云丝，重新开启后恢复所选云型。云型切换仍保留云量、云底高度、降水和时间参数。
+已编译通过，并通过 21 组实际运行检查，包含三种云型切换、双层云关闭与恢复、云量与高度调节、雨雪和昼夜预设、时间同步以及数据状态保持。
+六个 NC 文件的 SHA-256 校验值均保持不变。
+实际画面证据：Saved/BeijingEnvironment/visual-qa/richness-final-{cumulus,stratus,stratocumulus,rain,night}.png。

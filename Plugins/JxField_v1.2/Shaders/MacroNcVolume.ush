@@ -1,0 +1,43 @@
+#ifndef JX_MACRO_NC_VOLUME
+#define JX_MACRO_NC_VOLUME
+#include "/Plugin/JxField/Common.ush"
+
+float4 JxRenderMacroNc(Texture3D TexA, SamplerState SamplerA, Texture3D TexB, SamplerState SamplerB,
+    float3 Camera, float3 Pixel, float3 BoxCenter, float3 BoxExtent, float3 Origin,
+    float3 BoundsMin, float3 BoundsMax, float PositionScale, float Steps, float Density,
+    float TimeAlpha, float SliceAxis, float SliceValue, float Opacity, float ColorMin, float ColorMax)
+{
+    float3 Direction=normalize(Pixel-Camera);
+    float3 Inv=rcp(max(abs(Direction),1e-8)*(step(0,Direction)*2-1));
+    float3 T0=(BoxCenter-BoxExtent-Camera)*Inv,T1=(BoxCenter+BoxExtent-Camera)*Inv;
+    float3 Near=min(T0,T1),Far=max(T0,T1);
+    float Entry=max(0,max(Near.x,max(Near.y,Near.z))),Exit=min(Far.x,min(Far.y,Far.z));
+    if(Exit<=Entry)return 0;
+    int Count=clamp((int)Steps,16,512);float Step=(Exit-Entry)/Count;
+    uint NX,NY,NZ;TexA.GetDimensions(NX,NY,NZ);float3 Size=float3(NX,NY,NZ);
+    float3 RGB=0;float Transmittance=1;
+    for(int I=0;I<Count;++I){
+        float3 P=Camera+Direction*(Entry+(I+.5)*Step);
+        double Lat,Lon,Alt;EcefToGeodetic(UnrealToEcef(double3(P),double3(Origin),PositionScale),Lat,Lon,Alt);
+        float3 Normalized=float3((Lon-BoundsMin.y)/(BoundsMax.y-BoundsMin.y),
+            (Lat-BoundsMin.x)/(BoundsMax.x-BoundsMin.x),(Alt-BoundsMin.z)/(BoundsMax.z-BoundsMin.z));
+        if(any(Normalized<0)||any(Normalized>1))continue;
+        if(SliceAxis<.5 && Normalized.x>SliceValue)continue;
+        if(SliceAxis>.5&&SliceAxis<1.5&&Normalized.y>SliceValue)continue;
+        if(SliceAxis>1.5&&SliceAxis<2.5&&abs(Normalized.z-SliceValue)>.5/max((float)NZ-1,1))continue;
+        // Align coordinate endpoints with voxel centres, including the nonphysical layer index axis.
+        float3 UVW=(Normalized*(Size-1)+.5)/Size;
+        float2 A=TexA.SampleLevel(SamplerA,UVW,0).rg,B=TexB.SampleLevel(SamplerB,UVW,0).rg;
+        // Never fill a missing time or spatial neighbour with valid zero concentration.
+        if((TimeAlpha<1&&A.y<.99999)||(TimeAlpha>0&&B.y<.99999))continue;
+        float2 ValueMask=lerp(A,B,TimeAlpha);if(ValueMask.y<.99999)continue;
+        float Value=ValueMask.x/ValueMask.y;
+        float N=saturate((Value-ColorMin)/max(ColorMax-ColorMin,1e-6));
+        float3 Color=lerp(float3(.08,.3,.8),float3(1,.15,.03),N);
+        float Alpha=1-exp(-max(Density,0)*N*Step*1e-5*max(PositionScale,1e-6));
+        RGB+=Transmittance*Alpha*Color;Transmittance*=1-Alpha;
+        if(Transmittance<.01)break;
+    }
+    return float4(RGB*saturate(Opacity),(1-Transmittance)*saturate(Opacity));
+}
+#endif

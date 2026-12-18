@@ -1,0 +1,16 @@
+Binaries/
+Intermediate/
+DerivedDataCache/
+Saved/
+.vs/
+*.sln
+*.nc
+*.dll
+*.lib
+*.exe
+*.pdb
+*.sqlite
+*.mp4
+.env
+.env.*
+__pycache__/

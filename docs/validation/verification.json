@@ -1,0 +1,16 @@
+{
+  "day_night": {
+    "day_elevation": 73.18510437011719,
+    "night_elevation": -26.534027099609375
+  },
+  "precipitation": "rain/snow mutually exclusive; switch off clears both",
+  "clouds": "coverage applied, 2300 m -> 2.3 km, volumetric visibility off",
+  "ambient_light_components": {
+    "low": 1.0,
+    "high": 1.5
+  },
+  "lighting_fog_scattering": "actual component values verified",
+  "time": "relative/absolute start, UTC+8, midnight rollover, pause, seek and sync off verified",
+  "nc_files_unchanged": true,
+  "result": "passed"
+}

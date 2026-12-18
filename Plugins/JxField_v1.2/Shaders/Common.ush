@@ -1,0 +1,237 @@
+﻿
+// 常量定义 (WGS84 标准)
+static const double JX_PI = 3.14159265358979323846;
+static const double WGS84_A = 6378137.0;            // 长半轴 a (m)
+static const double WGS84_A_KM = 6378.137;          // 长半轴 a (km)
+static const double WGS84_B = 6356752.314245;       // 短半轴 b (m)
+static const double WGS84_E2 = 6.69437999014e-3;    // 第一偏心率平方
+static const double WGS84_E2P = 6.73949674228e-3;   // 第二偏心率平方
+
+static const double3 JX_ONE_OVER_RADII_SQUARED = double3(
+    1.0 / (6378.137 * 6378.137),
+    1.0 / (6378.137 * 6378.137),
+    1.0 / (6356.752314245 * 6356.752314245)
+);
+
+double Dot3(double3 a, double3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+double Length3(double3 v) { return sqrt((float)Dot3(v, v)); } 
+
+double3 Normalize3(double3 v) { return v / Length3(v); }
+double3 Cross3(double3 a, double3 b) { 
+    return double3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); 
+}
+
+
+// ECEF 转 经纬度 (带极点保护的 Bowring 方法)
+// 输入: PosEcef (x, y, z) 单位: 千米
+// 输出: LatDeg (度), LonDeg (度), AltKm (千米)
+void EcefToGeodetic(double3 PosEcef, out double OutLatDeg, out double OutLonDeg, out double OutAltKm)
+{
+    double x = PosEcef.x*1000;
+    double y = PosEcef.y*1000;
+    double z = PosEcef.z*1000;
+
+    double p = sqrt((float)(x * x + y * y));
+
+    if (p < 1e-10)
+    {
+        OutLonDeg = 0.0;
+        OutLatDeg = (z >= 0.0) ? 90.0 : -90.0;
+        OutAltKm = (abs(z) - WGS84_B) / 1000.0;
+        return;
+    }
+
+    
+    double LonRad = atan2((float)y, (float)x);
+
+    double theta = atan2((float)(z * WGS84_A), (float)(p * WGS84_B));
+    
+    double sinT = sin((float)theta);
+    double cosT = cos((float)theta);
+
+    double LatRad = atan2(
+        (float)(z + WGS84_E2P * WGS84_B * sinT * sinT * sinT),
+        (float)(p - WGS84_E2 * WGS84_A * cosT * cosT * cosT)
+    );
+
+    // 计算卯酉圈曲率半径 N
+    double sinLat = sin((float)LatRad);
+    double N = WGS84_A / sqrt((float)(1.0 - WGS84_E2 * sinLat * sinLat));
+
+    double HeightMeters;
+    
+    if (abs(LatRad) < 0.78539816339) 
+    {
+        HeightMeters = p / cos((float)LatRad) - N;
+    }
+    else
+    {
+        HeightMeters = z / sinLat - N * (1.0 - WGS84_E2);
+    }
+
+    OutLatDeg = degrees((float)LatRad); 
+    OutLonDeg = degrees((float)LonRad); 
+    OutAltKm = HeightMeters / 1000.0; 
+}
+double3 EcefToUnreal(double3 SatPosEcef, double3 WorldCenterEcef)
+{
+    double3 Up = Normalize3(WorldCenterEcef * JX_ONE_OVER_RADII_SQUARED);
+    double3 East = double3(-WorldCenterEcef.y, WorldCenterEcef.x, 0.0);
+    // 极点保护
+    East = (Length3(East) < 1e-10) ? double3(1, 0, 0) : Normalize3(East);
+    double3 North = Cross3(Up, East);
+
+    double3 Delta = SatPosEcef - WorldCenterEcef;
+    
+    return double3(Dot3(Delta, East), -Dot3(Delta, North), Dot3(Delta, Up)) * 100000.0; // km -> cm
+}
+
+double3 UnrealToEcef(double3 UnrealPosCm, double3 WorldCenterEcef,float UnrealPositionScaleInv)
+{
+    double3 LocalKm = (UnrealPosCm / 100000.0) * UnrealPositionScaleInv;
+    
+    // 2. 重构基向量
+    double3 Up = Normalize3(WorldCenterEcef * JX_ONE_OVER_RADII_SQUARED);
+    double3 East = double3(-WorldCenterEcef.y, WorldCenterEcef.x, 0.0);
+    East = (Length3(East) < 1e-10) ? double3(1, 0, 0) : Normalize3(East);
+    double3 North = Cross3(Up, East); 
+
+    return WorldCenterEcef + (East * LocalKm.x) + (-North * LocalKm.y) + (Up * LocalKm.z);
+}
+
+
+
+// 求解射线与球体的出射距离 (Exit Distance)
+// Ro: 射线起点 (相对于球心)
+// Rd: 射线方向 (单位向量)
+// Rad: 球体半径
+// 返回值: 距离 t。如果无交点或在反方向，返回 -1
+float RaySphereExitDist(float3 Ro, float3 Rd, float Rad)
+{
+    float b = dot(Ro, Rd);
+    float c = dot(Ro, Ro) - Rad * Rad;
+    float h = b * b - c;
+    
+    if (h < 0.0) return -1.0; // 未击中
+    
+    float t = -b + sqrt(h); // 我们通常只关心远处的那个交点 (穿出点)
+    
+    return t;
+}
+
+// 计算 Raymarching 的动态步长
+// WorldPos: 当前像素世界坐标 (cm)
+// Rd: 射线方向
+// WorldCenter: 地心坐标 (cm)
+// MinAltKm: 云层底高 (km)
+// MaxAltKm: 云层顶高 (km)
+// StepNum: 步数
+float CalcDynamicStepSize(float3 WorldPos, float3 Rd, float3 WorldCenter, float MinAltKm, float MaxAltKm, float StepNum)
+{
+    // 地球半径常量 (cm)
+    float EarthRadiusCm = 637813700.0; 
+    
+    // 计算相对于地心的位置 (cm)
+    float3 RelPos = WorldPos - WorldCenter;
+    
+    // 计算两个球壳的半径 (cm)
+    float R_Bottom = EarthRadiusCm + MinAltKm * 100000.0;
+    float R_Top    = EarthRadiusCm + MaxAltKm * 100000.0;
+    
+    // 求与两个球面的交点
+    float t1 = RaySphereExitDist(RelPos, Rd, R_Bottom);
+    float t2 = RaySphereExitDist(RelPos, Rd, R_Top);
+    
+    // 逻辑：
+    // 我们在云层表面 (Proxy Mesh)，我们要往里走。
+    // 我们肯定会穿过 Bottom 或者 Top 其中一个面出去 (取决于我们是俯视还是仰视)。
+    // 我们取最近的一个有效的正距离。
+    
+    float TargetDist = 10000000.0; // 默认给个大数
+    
+    if (t1 > 0.0) TargetDist = t1;
+    if (t2 > 0.0) 
+    {
+        // 如果 t1 无效，或者 t2 比 t1 更近 (且大于一个极小值防止自相交)
+        if (TargetDist > t2 || TargetDist <= 0.0) TargetDist = t2;
+    }
+    
+    // 如果都没击中 (极端情况)，给一个默认厚度 (比如 Max - Min)
+    if (TargetDist > 9000000.0)
+    {
+        TargetDist = abs(R_Top - R_Bottom) * 1.5; 
+    }
+    
+    // 限制一下最大步长，防止视线切线穿过大气层太长导致步数不够
+    // 比如限制总距离不超过 500km
+    TargetDist = min(TargetDist, 500.0 * 100000.0);
+
+    return TargetDist / StepNum;
+}
+
+
+
+// 求解射线与球体的两个交点
+// Ro: 射线起点 (相对于球心)
+// Rd: 射线方向
+// Rad: 半径
+// 返回: float2(tNear, tFar)。如果没有交点，返回 (-1, -1)
+float2 RaySphereIntersect(float3 Ro, float3 Rd, float Rad)
+{
+    float b = dot(Ro, Rd);
+    float c = dot(Ro, Ro) - Rad * Rad;
+    float h = b * b - c;
+    
+    if (h < 0.0) return float2(-1.0, -1.0);
+    
+    float s = sqrt(h);
+    return float2(-b - s, -b + s);
+}
+
+// 计算射线在球壳(Shell)内的有效片段
+// Ro: 相机/射线起点 (相对于球心)
+// Rd: 射线方向
+// R_Inner: 内径 (Bottom)
+// R_Outer: 外径 (Top)
+// 返回: float2(tStart, tEnd)。如果射线不经过球壳，返回 (0, 0)
+float2 CalcShellIntersection(float3 Ro, float3 Rd, float R_Inner, float R_Outer)
+{
+    // 1. 求与外球的交点
+    float2 tOuter = RaySphereIntersect(Ro, Rd, R_Outer);
+    if (tOuter.x < 0.0 && tOuter.y < 0.0) return float2(0,0); // 没打中外球，完全没戏
+
+    // 2. 求与内球的交点
+    float2 tInner = RaySphereIntersect(Ro, Rd, R_Inner);
+
+    // 3. 逻辑组合 (CSG Difference: Outer - Inner)
+    float tNear = tOuter.x;
+    float tFar  = tOuter.y;
+
+    // 情况 A: 射线穿过内球 (从一边进，穿过空心，从另一边出)
+    // 这种情况下，我们其实有两段云层（近端和远端）。
+    // 但对于地球大气，通常我们只渲染近端那一段（除非你在太空看整个地球边缘）。
+    // 这里我们简单处理：如果击中内球，光线在撞到内球时就截止（因为被地球挡住了）
+    // 或者：光线从内球穿出后再开始。
+    
+    if (tInner.y > 0.0) // 击中了内球
+    {
+        // 如果我们在内球外面
+        if (tInner.x > 0.0)
+        {
+            // 此时路径是: tOuter.x -> tInner.x (云层) -> ... (地球实体) ...
+            tFar = tInner.x; // 撞到内球就停
+        }
+        else // 我们在内球里面 (不太可能，除非钻地了)
+        {
+            tNear = tInner.y; // 从内球出来才开始算
+        }
+    }
+    
+    // 4. 裁剪掉相机背后的部分
+    tNear = max(tNear, 0.0);
+    tFar  = max(tFar, 0.0);
+
+    if (tNear >= tFar) return float2(0,0);
+
+    return float2(tNear, tFar);
+}

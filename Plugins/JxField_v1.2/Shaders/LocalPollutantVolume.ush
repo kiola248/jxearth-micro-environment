@@ -1,0 +1,187 @@
+// Local Cartesian PM2.5 volume. Coordinates and ray distances below are metres.
+// Scalar textures retain NC float32 micrograms/m^3, including background.
+// TerrainMap stores UE absolute ground Z in centimetres; GroundMask is 0 or 1.
+// The proxy has outward winding, unit actor scale, and vertices in data metres*100.
+// Standard translucent blending: return UNPREMULTIPLIED linear RGB and opacity.
+#ifndef JX_LOCAL_POLLUTANT_VOLUME_USH
+#define JX_LOCAL_POLLUTANT_VOLUME_USH
+
+float JxLocalLevel(int Index, float4 Levels0, float4 Levels1)
+{
+    return Index < 4 ? Levels0[Index] : Levels1[Index - 4];
+}
+
+float3 JxLocalSRGBToLinear(float3 C)
+{
+    return lerp(C / 12.92, pow((C + 0.055) / 1.055, 2.4), step(0.04045, C));
+}
+
+float3 JxLocalConcentrationColor(float Excess, float MaxExcess, float Style)
+{
+    // A fixed neutral smoke color; no noise or altitude fade modifies the field.
+    if (Style < 0.5)
+        return JxLocalSRGBToLinear(float3(0.86, 0.875, 0.89));
+
+    // Match THREE.Color(hex) followed by linear-space lerp in the website.
+    float N = saturate(Excess / max(MaxExcess, 1.0e-6));
+    float3 Cool = JxLocalSRGBToLinear(float3(57.0, 189.0, 221.0) / 255.0);
+    float3 Warm = JxLocalSRGBToLinear(float3(255.0, 204.0, 85.0) / 255.0);
+    float3 Hot = JxLocalSRGBToLinear(float3(239.0, 75.0, 53.0) / 255.0);
+    return N < 0.5 ? lerp(Cool, Warm, N * 2.0) : lerp(Warm, Hot, (N - 0.5) * 2.0);
+}
+
+bool JxLocalBoxIntersection(float3 Ro, float3 Rd, float3 BoxMin, float3 BoxMax,
+    out float TNear, out float TFar)
+{
+    TNear = 0.0;
+    TFar = 1.0e20;
+    [unroll]
+    for (int Axis = 0; Axis < 3; ++Axis)
+    {
+        if (abs(Rd[Axis]) < 1.0e-8)
+        {
+            if (Ro[Axis] < BoxMin[Axis] || Ro[Axis] > BoxMax[Axis])
+                return false;
+        }
+        else
+        {
+            float A = (BoxMin[Axis] - Ro[Axis]) / Rd[Axis];
+            float B = (BoxMax[Axis] - Ro[Axis]) / Rd[Axis];
+            TNear = max(TNear, min(A, B));
+            TFar = min(TFar, max(A, B));
+        }
+    }
+    return TFar > TNear;
+}
+
+float JxLocalSampleExcess(
+    float3 P,
+    Texture3D Scalar0, SamplerState Scalar0Sampler,
+    Texture3D Scalar1, SamplerState Scalar1Sampler,
+    Texture2D TerrainMap, SamplerState TerrainMapSampler,
+    Texture2D GroundMask, SamplerState GroundMaskSampler,
+    float4 BoundsXY, float3 GridSize, float2 GroundGridSize,
+    float4 Levels0, float4 Levels1, float OriginZCm,
+    float TimeAlpha, float Background, float MinAGL, float MaxAGL)
+{
+    float2 XYSpan = BoundsXY.zw - BoundsXY.xy;
+    if (any(XYSpan <= 0.0) || any(P.xy < BoundsXY.xy) || any(P.xy > BoundsXY.zw))
+        return 0.0;
+    float2 XY = (P.xy - BoundsXY.xy) / XYSpan;
+    float2 GroundUV = (XY * (GroundGridSize - 1.0) + 0.5) / GroundGridSize;
+
+    // Reject interpolation footprints containing missing landscape samples.
+    // Invalid samples must not draw a false ground surface at world Z = 0.
+    if (GroundMask.SampleLevel(GroundMaskSampler, GroundUV, 0).r < 0.9999)
+        return 0.0;
+    float GroundWorldZCm = TerrainMap.SampleLevel(TerrainMapSampler, GroundUV, 0).r;
+    float GroundLocalM = (GroundWorldZCm - OriginZCm) * 0.01;
+    float AGL = P.z - GroundLocalM;
+    int NZ = clamp((int)GridSize.z, 2, 8);
+    float Low = max(MinAGL, JxLocalLevel(0, Levels0, Levels1));
+    float High = min(MaxAGL, JxLocalLevel(NZ - 1, Levels0, Levels1));
+    if (AGL < Low || AGL > High)
+        return 0.0;
+
+    // Nonuniform [10,30,60,100,150,250,400,600] m layers: interpolate in metres,
+    // then convert the fractional layer index to the volume's texel centres.
+    float LayerIndex = (float)(NZ - 1);
+    [unroll]
+    for (int K = 0; K < 7; ++K)
+    {
+        if (K < NZ - 1)
+        {
+            float ZA = JxLocalLevel(K, Levels0, Levels1);
+            float ZB = JxLocalLevel(K + 1, Levels0, Levels1);
+            if (AGL >= ZA && AGL <= ZB)
+            {
+                LayerIndex = (float)K + saturate((AGL - ZA) / max(ZB - ZA, 1.0e-6));
+                break;
+            }
+        }
+    }
+    float3 UVW = float3((XY * (GridSize.xy - 1.0) + 0.5) / GridSize.xy,
+        (LayerIndex + 0.5) / GridSize.z);
+    float C0 = Scalar0.SampleLevel(Scalar0Sampler, UVW, 0).r;
+    float C1 = Scalar1.SampleLevel(Scalar1Sampler, UVW, 0).r;
+    float Concentration = lerp(C0, C1, saturate(TimeAlpha));
+    return max(Concentration - Background, 0.0);
+}
+
+float4 JxLocalPollutantRaymarch(
+    Texture3D Scalar0, SamplerState Scalar0Sampler,
+    Texture3D Scalar1, SamplerState Scalar1Sampler,
+    Texture2D TerrainMap, SamplerState TerrainMapSampler,
+    Texture2D GroundMask, SamplerState GroundMaskSampler,
+    float3 WorldPositionCm, float3 CameraPositionCm, float3 PixelToCamera,
+    float3 ViewForward, bool IsOrthographic,
+    float SceneDepthCm, float PixelDepthCm, float FaceSign,
+    float3 OriginCm, float3 BoxMin, float3 BoxMax,
+    float4 BoundsXY, float3 GridSize, float2 GroundGridSize,
+    float4 Levels0, float4 Levels1,
+    float TimeAlpha, float Background, float MaxExcess, float DensityCoefficient,
+    float Style, float MinAGL, float MaxAGL, float StepMeters, float MaxSteps)
+{
+    // Render just the exit faces. Works both outside and inside the box and
+    // avoids the doubled optical depth produced by integrating both surfaces.
+    if (FaceSign > 0.0 || DensityCoefficient <= 0.0 || MaxExcess <= 0.0)
+        return float4(0, 0, 0, 0);
+
+    float3 Rd = normalize(-PixelToCamera);
+    float3 Ro = (CameraPositionCm - OriginCm) * 0.01;
+    float RayDepthFactor = max(dot(Rd, ViewForward), 1.0e-6);
+    if (IsOrthographic)
+    {
+        // Orthographic rays start on the camera plane at this pixel, rather
+        // than all converging on CameraPositionCm.
+        Ro = (WorldPositionCm - OriginCm - Rd * PixelDepthCm) * 0.01;
+        RayDepthFactor = 1.0;
+    }
+
+    float TNear, TFar;
+    if (!JxLocalBoxIntersection(Ro, Rd, BoxMin, BoxMax, TNear, TFar))
+        return float4(0, 0, 0, 0);
+
+    // Raster depth testing is disabled because the exit face can be behind
+    // buildings while the visible foreground volume is in front of them.
+    // SceneDepth is view-axis cm; ray integration uses actual distance metres.
+    float SceneDistanceM = max(SceneDepthCm, 0.0) * 0.01 / RayDepthFactor;
+    TFar = min(TFar, SceneDistanceM);
+    if (TFar <= TNear)
+        return float4(0, 0, 0, 0);
+
+    float RayLength = TFar - TNear;
+    int Limit = clamp((int)MaxSteps, 8, 4096);
+    int Steps = clamp((int)ceil(RayLength / max(StepMeters, 1.0)), 1, Limit);
+    // If the ray is long, enlarge steps to cover the WHOLE interval. Never
+    // silently truncate the plume to MaxSteps * StepMeters.
+    float Ds = RayLength / (float)Steps;
+    float3 PremultipliedColor = float3(0, 0, 0);
+    float Transmittance = 1.0;
+
+    [loop]
+    for (int I = 0; I < Steps; ++I)
+    {
+        float3 P = Ro + Rd * (TNear + ((float)I + 0.5) * Ds);
+        float Excess = JxLocalSampleExcess(P,
+            Scalar0, Scalar0Sampler, Scalar1, Scalar1Sampler,
+            TerrainMap, TerrainMapSampler, GroundMask, GroundMaskSampler,
+            BoundsXY, GridSize, GroundGridSize, Levels0, Levels1, OriginCm.z,
+            TimeAlpha, Background, MinAGL, MaxAGL);
+        if (Excess > max(MaxExcess * 1.0e-5, 1.0e-7))
+        {
+            float Alpha = 1.0 - exp(-DensityCoefficient * Excess * Ds);
+            PremultipliedColor += Transmittance * Alpha
+                * JxLocalConcentrationColor(Excess, MaxExcess, Style);
+            Transmittance *= 1.0 - Alpha;
+            if (Transmittance < 0.0001)
+                break;
+        }
+    }
+
+    float TotalAlpha = saturate(1.0 - Transmittance);
+    if (TotalAlpha <= 1.0e-7)
+        return float4(0, 0, 0, 0);
+    return float4(PremultipliedColor / TotalAlpha, TotalAlpha);
+}
+#endif

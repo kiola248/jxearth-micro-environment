@@ -1,0 +1,290 @@
+{
+  "purpose": "个人工作精选归档",
+  "files": [
+    {
+      "path": ".gitignore",
+      "bytes": 145,
+      "sha256": "2adb1fabb3b96c1262d093777a7d1a24f416dc793bd1fca4c9e0b96502e8cc12"
+    },
+    {
+      "path": "docs/ATTRIBUTION.md",
+      "bytes": 814,
+      "sha256": "19874b32817f5dd2f9aa260e06426003d6aba2d5f02a0122323f5873a42e2d6b"
+    },
+    {
+      "path": "docs/images/fig1_micro.png",
+      "bytes": 1191188,
+      "sha256": "f6f33deaac97b2be0a8f97f28bc035818b5261e65d5d53bcb0c6c6b7e5b1cd8c"
+    },
+    {
+      "path": "docs/images/fig2_weather.png",
+      "bytes": 1540923,
+      "sha256": "9e0826e693ef0e60fd9d55ab8adebe76d69cd2f888c9141e1bbfa427773a427d"
+    },
+    {
+      "path": "docs/images/fig3_cloud.png",
+      "bytes": 1400325,
+      "sha256": "d0677ee9f6c75288e9821156bf1df4aecb8657649bc852c022fb8047e470e85b"
+    },
+    {
+      "path": "docs/images/fig4_fog_light.png",
+      "bytes": 1598677,
+      "sha256": "c3599e24150eb2c6b3c6eb35aa8b073eb5520adda17425ce9abfd15499ba7a4c"
+    },
+    {
+      "path": "docs/images/fig5_atmosphere.png",
+      "bytes": 1544141,
+      "sha256": "0b366c2fc63e6c22c7f63307a5dab5ff8e697c2f723f85bf3b0ff92f558fcbc6"
+    },
+    {
+      "path": "docs/images/fig6_time.png",
+      "bytes": 719828,
+      "sha256": "7f99de84bf06052bfa8465ee57bf42502cce68f461811cb1ed6801d3a316714a"
+    },
+    {
+      "path": "docs/INTEGRATION.md",
+      "bytes": 1587,
+      "sha256": "0b9f2b17f70042dc577ed0cbc90b004a82d9e2b814f06a7fedd0bbf19797e4dc"
+    },
+    {
+      "path": "docs/validation/cloud-types-verification.json",
+      "bytes": 94350,
+      "sha256": "52bc4ec037faed66180d203c804a0382e98baa013eb0a6a144d98b4d7b65ae47"
+    },
+    {
+      "path": "docs/validation/priority-final-validation.json",
+      "bytes": 674,
+      "sha256": "2ee0bd213873b2d8ee3a91f16fdcb89125f83394c71c8d5da583cbb228a7a789"
+    },
+    {
+      "path": "docs/validation/runtime-panel-verification.json",
+      "bytes": 90171,
+      "sha256": "5c58efbf27e34639a626869bd52dbb6f94ad3ff8e1af9b4483e3d7be580978a0"
+    },
+    {
+      "path": "docs/validation/runtime-time-verification.json",
+      "bytes": 21287,
+      "sha256": "3ea3d81de2847931f630b4891266b7e6aaaba93955f64284669eac7556b43d91"
+    },
+    {
+      "path": "docs/validation/verification.json",
+      "bytes": 558,
+      "sha256": "fab6c4d47bce649a9ef25c6027c8ab6e2bcc868c0384387415d347b797d4fe0a"
+    },
+    {
+      "path": "docs/个人技术报告_田园.docx",
+      "bytes": 8184118,
+      "sha256": "43e807744bbef37280da359a9afd19afda1938ff84fd95fd058c76efad08e2ed"
+    },
+    {
+      "path": "docs/期末汇报_11页.pptx",
+      "bytes": 47076490,
+      "sha256": "5942e5f41922b126b645c690bf3d5e3c6aae5e0a114d4ad3fb91c6f4f8188241"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Content/Python/audit_beijing_environment_alignment.py",
+      "bytes": 5791,
+      "sha256": "66e8af1dd40c61534d73a92eef40302f5682199285472850433b3c0edd953d74"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Content/Python/beijing_environment_visual_bridge.py",
+      "bytes": 15210,
+      "sha256": "d84779ce940b08e23efdfa97f4120ef14dde43061d5409b7a33a1b37d78f458a"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Content/Python/create_macro_nc_material.py",
+      "bytes": 4109,
+      "sha256": "4454862cf96f062200df0321863d7a75083b42c4f80308cc7925ea19877c46f9"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Content/Python/finalize_cloud_richness.py",
+      "bytes": 1335,
+      "sha256": "ae321e174be1ccef5807814255e47fc2bec2acd1fcc77ae9b45199e0acbee691"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Content/Python/setup_beijing_environment.py",
+      "bytes": 4276,
+      "sha256": "26007ccf274649dfb8558d8f4fdbc7ccb1314f7bd541973e06577f16173084d9"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Content/Python/setup_beijing_local_volume.py",
+      "bytes": 9607,
+      "sha256": "f84247c9e733c2514dc778c20ca30c11a8983e7504e9aa765f013798080e69ff"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Content/Python/verify_beijing_environment.py",
+      "bytes": 6852,
+      "sha256": "4d2c27c1b2db441978b0bc0e2fad379a8e9693b338b29916a2a12f672f770315"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Content/Python/verify_macro_nc_in_editor.py",
+      "bytes": 2262,
+      "sha256": "aed28874cde7099d46382a5f31bbf92b375cf2f36299c2e8cd2aed135f07fdc1"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Shaders/Common.ush",
+      "bytes": 8218,
+      "sha256": "278a61b2272bd8a503578334801caa33a5acbcb7cd084b38a863a17ca8d25627"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Shaders/LocalPollutantVolume.ush",
+      "bytes": 7769,
+      "sha256": "39527e5c052007de0ae6d3c6909d5badec5f113d3e527a13412a7b413adb7189"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Shaders/MacroNcVolume.ush",
+      "bytes": 2672,
+      "sha256": "d32bb8704a7f6c35898388581a091564e1872f71eb7a507d8657112f0eedaf60"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Shaders/WindField.usf",
+      "bytes": 21252,
+      "sha256": "2b1fb88ccc39ec328b98204837799722270d877f3c2c81b8a0d964bf79db36b6"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/JxField.Build.cs",
+      "bytes": 3374,
+      "sha256": "a66e99988e906c01fa9e1e98521200a84147dcc6f9fa7579de8a56f4ee9c1751"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Private/JxEnvironmentPanel.cpp",
+      "bytes": 19871,
+      "sha256": "280c4be613b89f816a30377563233d6c094d54e402bcd2fa5725affdde22a955"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Private/JxField.cpp",
+      "bytes": 601,
+      "sha256": "9a9c5f21a66ab1e8f38e8d8921bd2cb11eba14ebc2b91010194807080af4febb"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Private/JxLocalFieldData.cpp",
+      "bytes": 13824,
+      "sha256": "a8ac6295c3e53d148828c198faf49169b5b95a54500a27f701d9a6e34e462644"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Private/JxLocalFieldPanel.cpp",
+      "bytes": 10416,
+      "sha256": "f5857ad9fed677107692ce5b03811607c6e8af90e7316169d10dbe980987a25b"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Private/JxLocalGroundRaster.cpp",
+      "bytes": 11425,
+      "sha256": "404514516b7c0c8ca3fa0e174976bf20d8420527cf702d633e31ec5691db5fc2"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Private/JxLocalGroundRaster.h",
+      "bytes": 1342,
+      "sha256": "7f7b9bced10984b52bd4f36f385f587a2fb77857ace3c085c6e56a381bf9939d"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Private/JxLocalPollutantVolumeActor.cpp",
+      "bytes": 21754,
+      "sha256": "3500ea5cd27326dee6bdf33b56663e99a7890fe942eef07ba0fce2ec0c9d5e0e"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Private/JxLocalWind.cpp",
+      "bytes": 7680,
+      "sha256": "2685ee81d1906ae06fc75edb30294a3ca4427881b953b1a2ec0cc0cf91b82697"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Private/JxMacroNcReader.cpp",
+      "bytes": 14553,
+      "sha256": "ccee5b8b652af976239cc8fff0ab24002dc8abfce086f93d001d5f652526e147"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Private/JxMacroNcReader.h",
+      "bytes": 1926,
+      "sha256": "8bc5c09bc934b5c1dff57b392be27f9546bdbdee16aceff54707e8030101d57b"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Private/JxMicroEnvironmentActor.cpp",
+      "bytes": 27185,
+      "sha256": "2074ea2506746edec3a4f39fafbe2c0d59f02b267f2f470f315f943c3ae30b79"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Private/JxPanelDemoCapture.cpp",
+      "bytes": 961,
+      "sha256": "3cc8c6026af867eb9883f611e68118082f0947fc99b89f1761392314ce152124"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Private/JxWindFieldActor.cpp",
+      "bytes": 83243,
+      "sha256": "513c518ae437c0a2b974ad037f077076caf607d4fea0f9edf24a102674190089"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Public/JxEnvironmentPanel.h",
+      "bytes": 2945,
+      "sha256": "78a59fd975fa117105055a9245a140fe1d3a5b2a120e6bd22741072fbf9499ae"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Public/JxLocalFieldData.h",
+      "bytes": 1829,
+      "sha256": "d1978abc3b01d1e7ccae300459779d1a4a4455ff3a668272df8343c482af7a93"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Public/JxLocalPollutantVolumeActor.h",
+      "bytes": 8714,
+      "sha256": "1e09d3cdb7b63d87a2f0a6bb32b5ee429d262759ab84a32cddff55d5e681f9c9"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Public/JxMicroEnvironmentActor.h",
+      "bytes": 7765,
+      "sha256": "61f6df8aa1a0ce91058f259ae3efae064c4c03671aa0dce8014b59ad126e90ee"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Source/JxField/Public/JxWindFieldActor.h",
+      "bytes": 22908,
+      "sha256": "d16e10576882db21f989d416cb379df7091ae02b99ed50311c664e59e275ae57"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Tests/BeijingEnvironment-4.6-Acceptance.txt",
+      "bytes": 3886,
+      "sha256": "ae1aa0b3dcd550bb4b6af4565fc5013f1a72817a6e26fd4c4e9eaa90680b4f78"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Tests/BeijingEnvironment-CloudTypes.txt",
+      "bytes": 3037,
+      "sha256": "113b0bc75c796ac4c1d47328dfe9291b19cf8ccb0f4cbfc085f9f83ce88dfa56"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Tests/BeijingEnvironment-RuntimePanel.txt",
+      "bytes": 1838,
+      "sha256": "9112c33d57dac6514804fcf358774cdbf3621a1472c37d99874a27ce11faf981"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Tests/BeijingEnvironment-使用说明.txt",
+      "bytes": 5785,
+      "sha256": "2eaec1836ae5881b56199e359f8d0e10f7b33f78e5e63ae3a2561402f9779671"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Tests/build_beijing_4_6_acceptance.py",
+      "bytes": 3512,
+      "sha256": "28004da7cd10c034458a62cb70d44ce327f40eb90398432ef99008d977b1ff16"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Tests/MacroNcReaderTests.cpp",
+      "bytes": 4154,
+      "sha256": "0c48fbb99cd9dd965b2860399ac2c39a961669a48e6fa4c79ee6e36c714ddb90"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Tests/README.txt",
+      "bytes": 3576,
+      "sha256": "d0dc38c728ccbc95b9c4ae9aaaf9537285b3ff1f1493ecda2923c83e6c1eecbd"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Tests/verify_runtime_cloud_types.py",
+      "bytes": 3924,
+      "sha256": "7e939bb4ab5643b87626f82c15f4ce2748e3612077597e06f0d4bfb83a630109"
+    },
+    {
+      "path": "Plugins/JxField_v1.2/Tests/verify_runtime_environment_panel.py",
+      "bytes": 4323,
+      "sha256": "c1f8ca1565e65ae1df574a5e9e6df7730d98ec5cdabed59afe1bff9611e064c5"
+    },
+    {
+      "path": "README.md",
+      "bytes": 2911,
+      "sha256": "05b9b3519e2260a55451637124c307fec817270a44d9f18410f1b7284c38b002"
+    }
+  ]
+}

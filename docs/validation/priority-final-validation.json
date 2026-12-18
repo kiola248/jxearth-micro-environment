@@ -1,0 +1,29 @@
+{
+  "file": "JXEARTH\\汇报材料\\实时绘制期末汇报_重点页补齐版_11页.pptx",
+  "bytes": 47076490,
+  "slides": 11,
+  "updated_pages": [
+    4,
+    5,
+    6,
+    7,
+    8,
+    11
+  ],
+  "runtime_screenshots": 13,
+  "data_display_toggles_verified": true,
+  "cloud_amount_height_verified": true,
+  "sync_on_off_verified": true,
+  "nc_files_unchanged": 2,
+  "pptx_validator": "All validations PASSED",
+  "rendered_pages_reviewed": [
+    4,
+    5,
+    6,
+    7,
+    8,
+    11
+  ],
+  "source_file_preserved": true,
+  "capture_condition": "New captures temporarily disable distance-field generation; permanent project config unchanged."
+}

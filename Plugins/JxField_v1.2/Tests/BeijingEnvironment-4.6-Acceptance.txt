@@ -1,0 +1,52 @@
+4.6 微观环境渲染——验收对照与完成边界
+更新日期：2026-11-17
+关卡：/Game/Beijing/Maps/Beijing01
+依据：项目根目录“实验要求.md”第 4.6 节。
+
+结论
+4.6 的基础控制及云型提高项已实现，并有运行时与画面验收记录。
+太阳展示按已明确标注的参考位置、参考正北和可设置的参考日期运行。
+真实地理配准与场景真北未获得可靠来源证据，不能将参考展示表述为已完成真实地理校准。
+
+逐项对照（以下路径均相对项目根目录）
+1. 白天、夜晚、雨天、雪天预设：通过。
+   画面：Saved/BeijingEnvironment/visual-qa/final_day_hero.png、final_night_hero.png、accepted_rain.png、accepted_snow.png。
+   控件：同目录 runtime-panel-verification.json；雨雪状态：particle-verification.json。
+2. 体积云总开关、云量、高度：通过。
+   画面：final_clouds_off.png、final_clouds_overcast.png、final_cloud_base_low.png、final_cloud_base_high.png。
+   组件：Saved/BeijingEnvironment/verification.json。
+3. 降水总开关、强度、雨雪类型：通过。
+   画面：final_rain_off.png、final_rain_light.png、final_rain_heavy.png、accepted_snow_off.png、accepted_snow_on.png。
+   状态：visual-qa/particle-verification.json。
+4. 环境光强度：通过。
+   画面：final_ambient_low.png、final_ambient_high.png；组件数值见 verification.json。
+5. 近地雾、大气散射：通过。
+   画面：final_fog_off.png、final_fog_dense.png、final_scattering_low.png、final_scattering_high.png。
+6. 环境与数据时间同步开关：通过。
+   运行验证：visual-qa/runtime-time-verification.json；面板验证：runtime-panel-verification.json。
+7. 日期、时间及位置驱动太阳：参考条件下通过。
+   日出/清晨画面：final_sync_sunrise.png、final_sync_morning.png。
+   太阳方向与正北角关系：Saved/BeijingEnvironment/alignment-audit.json，四个参考角测试通过。
+   真实场景配准：待提供可靠依据，当前保持参考标识。
+8. 时间不完整时提供参考日期和起始时间并作说明：通过。
+   控件支持参考起点和手动时间，绝对 UTC 起点可在细节面板设置；统一使用说明明确日期来源。
+9. 天气不改变 NC 浓度和风场：通过。
+   运行验证检查数据时间、数据签名、浓度及探针结果不受环境操作影响；六个 NC 文件校验值不变。
+10. 层云、积云等云型切换（提高项）：通过。
+   云型：积云、层云、层积云。
+   画面：cloud_type_cumulus.png、cloud_type_stratus.png、cloud_type_stratocumulus.png、cloud_types_off.png、cloud_stratus_reenabled.png。
+   验证：visual-qa/cloud-types-verification.json，18 组检查。
+
+演示复现步骤
+A. 运行 Beijing01，依次点击四个天气预设，确认实际天空、雨线或雪花变化。
+B. 调整云量、云底高度，切换三种云型；关云后重开，确认控件与画面状态一致。
+C. 开关降水、切换雨雪并调整强度；调节环境光、雾和散射参数。
+D. 设置参考起点，开启同步，在“数据与播放”页播放、暂停和拖动，确认环境时间跟随。
+E. 关闭同步，确认保留当前环境时间；输入无效日期，确认不会覆盖有效时间。
+F. 确认面板的参考定位和正北角提示，以及此说明的参考条件与真实配准边界。
+
+证据说明
+天气和主要参数的截图来自此前实际画面验收；云型截图来自云型专项验收。
+本轮补齐说明、参考状态显示与只读定位核验，并重跑面板验证。截图不是所有参数组合的穷尽测试。
+最终汇总：Saved/BeijingEnvironment/4.6-acceptance.json。
+定位核验未保存关卡；所有定位参数保持原有参考设置。

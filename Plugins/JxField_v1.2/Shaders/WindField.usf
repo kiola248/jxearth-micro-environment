@@ -1,0 +1,537 @@
+#include "/Engine/Private/Common.ush"
+
+
+// SoA 数据缓冲
+Buffer<float> {Symbol}_BufLat;
+Buffer<float> {Symbol}_BufLon;
+Buffer<float> {Symbol}_BufU;
+Buffer<float> {Symbol}_BufV;
+Buffer<float> {Symbol}_BufW;
+Buffer<float> {Symbol}_BufGeo;
+Buffer<float> {Symbol}_BufTemp;
+
+// 元数据
+int4 {Symbol}_DimensionCounts; // x=Level, y=Lat, z=Lon, w=Time
+float3 {Symbol}_BoundsMin;     // x=LatMin, y=LonMin, z=AltMin(km)
+float3 {Symbol}_BoundsMax;     // x=LatMax, y=LonMax, z=AltMax(km)
+
+// 坐标系参数 
+int2 {Symbol}_WorldCenterEcefXPacked;
+int2 {Symbol}_WorldCenterEcefYPacked;
+int2 {Symbol}_WorldCenterEcefZPacked;
+float {Symbol}_UnrealPositionScaleInv;
+float {Symbol}_VerticalExaggeration; // 仅放大显示高度，采样仍用真实高度
+int {Symbol}_FrameA;
+int {Symbol}_FrameB;
+int {Symbol}_LayerIndexMode;
+float {Symbol}_FrameAlpha;
+float {Symbol}_WindSpeedMaxMs;       // 水平风速峰值，拉满 Niagara 0~30 色条对比
+float {Symbol}_DirectionExaggeration;
+float {Symbol}_VerticalWindExaggeration;
+float3 {Symbol}_WindMeanUVW;
+
+// Niagara 色条按 Temperature∈[0,30] 上色；只放大「显示用风速」，平流速度另算
+float SpeedVizScale_{Symbol}()
+{
+    return 28.0 / max({Symbol}_WindSpeedMaxMs, 1.0);
+}
+
+// 风向夸张：只放大相对均值的偏差、保留水平风速大小。
+// 旧实现 Mean+(U-Mean)*Ex 在 Ex>=3 时会把弱风区风向扭转近 180°（邻格星状乱转）。
+// 约束：增益封顶、与原始风向同半球、弱风跳过水平夸张。
+void ExaggerateUVW_{Symbol}(inout float U, inout float V, inout float W)
+{
+    float Ex = clamp({Symbol}_DirectionExaggeration, 1.0, 2.5);
+    float3 Mean = {Symbol}_WindMeanUVW;
+    float SpeedH0 = length(float2(U, V));
+
+    // 弱风区方向本身不稳定，再夸张只会制造星状乱向；保留原值。
+    if (SpeedH0 >= 0.8)
+    {
+        float U2 = Mean.x + (U - Mean.x) * Ex;
+        float V2 = Mean.y + (V - Mean.y) * Ex;
+
+        // 禁止翻转到与原始风向夹角 >90°（旧算法在弱偏差处经常 180° 翻转）
+        if (dot(float2(U2, V2), float2(U, V)) < 0.0)
+        {
+            U2 = U;
+            V2 = V;
+        }
+
+        float SpeedH1 = length(float2(U2, V2));
+        if (SpeedH1 > 1e-4)
+        {
+            float Keep = SpeedH0 / SpeedH1;
+            U = U2 * Keep;
+            V = V2 * Keep;
+        }
+    }
+
+    // 垂直分量：不再套用水平 DirectionExaggeration（会把小 W 噪声放大成乱窜）
+    W *= max({Symbol}_VerticalWindExaggeration, 1.0);
+    float WCap = max(SpeedH0 * 0.25, 0.05);
+    W = clamp(W, -WCap, WCap);
+}
+
+// 常量定义 (WGS84 标准)
+static const double JX_PI = 3.14159265358979323846;
+static const double WGS84_A = 6378137.0;            // 长半轴 a (m)
+static const double WGS84_A_KM = 6378.137;          // 长半轴 a (km)
+static const double WGS84_B = 6356752.314245;       // 短半轴 b (m)
+static const double WGS84_E2 = 6.69437999014e-3;    // 第一偏心率平方
+static const double WGS84_E2P = 6.73949674228e-3;   // 第二偏心率平方
+
+static const double3 JX_ONE_OVER_RADII_SQUARED = double3(
+    1.0 / (6378.137 * 6378.137),
+    1.0 / (6378.137 * 6378.137),
+    1.0 / (6356.752314245 * 6356.752314245)
+);
+
+double Dot3(double3 a, double3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+double Length3(double3 v) { return sqrt((float)Dot3(v, v)); } 
+
+double3 Normalize3(double3 v) { return v / Length3(v); }
+double3 Cross3(double3 a, double3 b) { 
+    return double3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); 
+}
+
+double3 GeodeticToEcef(double LatDeg, double LonDeg, double AltKm)
+{
+    double Rad = JX_PI / 180.0;
+    double Lat = LatDeg * Rad; 
+    double Lon = LonDeg * Rad;
+
+    double SinLat = sin((float)Lat);
+    double CosLat = cos((float)Lat);
+    
+    double N = WGS84_A_KM / sqrt((float)(1.0 - WGS84_E2 * SinLat * SinLat));
+
+    return double3(
+        (N + AltKm) * CosLat * cos((float)Lon), 
+        (N + AltKm) * CosLat * sin((float)Lon), 
+        ((1.0 - WGS84_E2) * N + AltKm) * SinLat
+    );
+}
+
+// ECEF 转 经纬度 (带极点保护的 Bowring 方法)
+// 输入: PosEcef (x, y, z) 单位: 千米
+// 输出: LatDeg (度), LonDeg (度), AltKm (千米)
+void EcefToGeodetic(double3 PosEcef, out double OutLatDeg, out double OutLonDeg, out double OutAltKm)
+{
+    double x = PosEcef.x*1000;
+    double y = PosEcef.y*1000;
+    double z = PosEcef.z*1000;
+
+    double p = sqrt((float)(x * x + y * y));
+
+    if (p < 1e-10)
+    {
+        OutLonDeg = 0.0;
+        OutLatDeg = (z >= 0.0) ? 90.0 : -90.0;
+        OutAltKm = (abs(z) - WGS84_B) / 1000.0;
+        return;
+    }
+
+    
+    double LonRad = atan2((float)y, (float)x);
+
+    double theta = atan2((float)(z * WGS84_A), (float)(p * WGS84_B));
+    
+    double sinT = sin((float)theta);
+    double cosT = cos((float)theta);
+
+    double LatRad = atan2(
+        (float)(z + WGS84_E2P * WGS84_B * sinT * sinT * sinT),
+        (float)(p - WGS84_E2 * WGS84_A * cosT * cosT * cosT)
+    );
+
+    // 计算卯酉圈曲率半径 N
+    double sinLat = sin((float)LatRad);
+    double N = WGS84_A / sqrt((float)(1.0 - WGS84_E2 * sinLat * sinLat));
+
+    double HeightMeters;
+    
+    if (abs(LatRad) < 0.78539816339) 
+    {
+        HeightMeters = p / cos((float)LatRad) - N;
+    }
+    else
+    {
+        HeightMeters = z / sinLat - N * (1.0 - WGS84_E2);
+    }
+
+    OutLatDeg = degrees((float)LatRad); 
+    OutLonDeg = degrees((float)LonRad); 
+    OutAltKm = HeightMeters / 1000.0; 
+}
+double3 EcefToUnreal(double3 SatPosEcef, double3 WorldCenterEcef)
+{
+    double3 Up = Normalize3(WorldCenterEcef * JX_ONE_OVER_RADII_SQUARED);
+    double3 East = double3(-WorldCenterEcef.y, WorldCenterEcef.x, 0.0);
+    // 极点保护
+    East = (Length3(East) < 1e-10) ? double3(1, 0, 0) : Normalize3(East);
+    double3 North = Cross3(Up, East);
+
+    double3 Delta = SatPosEcef - WorldCenterEcef;
+    
+    return double3(Dot3(Delta, East), -Dot3(Delta, North), Dot3(Delta, Up)) * 100000.0; // km -> cm
+}
+
+double3 UnrealToEcef(double3 UnrealPosCm, double3 WorldCenterEcef)
+{
+    double3 LocalKm = (UnrealPosCm / 100000.0) * {Symbol}_UnrealPositionScaleInv;
+    
+    // 2. 重构基向量
+    double3 Up = Normalize3(WorldCenterEcef * JX_ONE_OVER_RADII_SQUARED);
+    double3 East = double3(-WorldCenterEcef.y, WorldCenterEcef.x, 0.0);
+    East = (Length3(East) < 1e-10) ? double3(1, 0, 0) : Normalize3(East);
+    double3 North = Cross3(Up, East); 
+
+    return WorldCenterEcef + (East * LocalKm.x) + (-North * LocalKm.y) + (Up * LocalKm.z);
+}
+
+
+int GetFlatIndex(int Lev, int Lat, int Lon, int Time)
+{
+    int SizeLev = {Symbol}_DimensionCounts.x;
+    int SizeLat = {Symbol}_DimensionCounts.y;
+    int SizeLon = {Symbol}_DimensionCounts.z;
+    return Time * (SizeLev * SizeLat * SizeLon) +
+           Lev * (SizeLat * SizeLon) +
+           Lat * SizeLon +
+           Lon;
+}
+
+
+
+void GetWindFieldBounds_{Symbol}(out float3 OutMin, out float3 OutMax)
+{
+
+    OutMin ={Symbol}_BoundsMin;
+    OutMax ={Symbol}_BoundsMax;
+}
+
+
+
+
+void GetUnrealPosFromLatLon_{Symbol}(float LatDeg, float LonDeg, float AltKm, out float3 OutUnrealPos)
+{
+    // 重组 LWC 世界中心
+    double3 WorldCenter;
+    WorldCenter.x = asdouble((uint){Symbol}_WorldCenterEcefXPacked.x, (uint){Symbol}_WorldCenterEcefXPacked.y);
+    WorldCenter.y = asdouble((uint){Symbol}_WorldCenterEcefYPacked.x, (uint){Symbol}_WorldCenterEcefYPacked.y);
+    WorldCenter.z = asdouble((uint){Symbol}_WorldCenterEcefZPacked.x, (uint){Symbol}_WorldCenterEcefZPacked.y);
+
+    // 垂直夸张：让多层在地图尺度上看得见厚度
+    float VisAltKm = AltKm * max({Symbol}_VerticalExaggeration, 1.0);
+    double3 Ecef = GeodeticToEcef(LatDeg, LonDeg, VisAltKm);
+    double3 Unreal = EcefToUnreal(Ecef, WorldCenter);
+    
+    // 应用缩放
+    OutUnrealPos = float3(Unreal.x, Unreal.y, Unreal.z) / {Symbol}_UnrealPositionScaleInv;
+}
+
+
+// 在指定层上对 U/V/W/T 做水平双线性采样
+void SampleLayerUVW_{Symbol}(int TimeBase, int Lev, int Lat0, int Lon0, float a, float b, int StrideLev, int SizeLon,
+    out float OutU, out float OutV, out float OutW, out float OutTemp)
+{
+    int Base = TimeBase + Lev * StrideLev + Lat0 * SizeLon + Lon0;
+    int Off00 = Base;
+    int Off01 = Base + 1;
+    int Off10 = Base + SizeLon;
+    int Off11 = Base + SizeLon + 1;
+
+    OutU = lerp(lerp({Symbol}_BufU[Off00], {Symbol}_BufU[Off01], a),
+                lerp({Symbol}_BufU[Off10], {Symbol}_BufU[Off11], a), b);
+    OutV = lerp(lerp({Symbol}_BufV[Off00], {Symbol}_BufV[Off01], a),
+                lerp({Symbol}_BufV[Off10], {Symbol}_BufV[Off11], a), b);
+    OutW = lerp(lerp({Symbol}_BufW[Off00], {Symbol}_BufW[Off01], a),
+                lerp({Symbol}_BufW[Off10], {Symbol}_BufW[Off11], a), b);
+    OutTemp = lerp(lerp({Symbol}_BufTemp[Off00], {Symbol}_BufTemp[Off01], a),
+                   lerp({Symbol}_BufTemp[Off10], {Symbol}_BufTemp[Off11], a), b);
+}
+
+// 按显示高度在层间找 bracket，并返回 Alpha（0=Lev0, 1=Lev1）
+void FindLayerBracket_{Symbol}(int TimeBase, int Lat0, int Lon0, float SampleAltKm, int SizeLev, int StrideLev, int SizeLon,
+    out int Lev0, out int Lev1, out float AlphaLev)
+{
+    Lev0 = 0;
+    Lev1 = 0;
+    AlphaLev = 0.0;
+
+    if (SizeLev <= 1)
+    {
+        return;
+    }
+
+    // 先尝试落在相邻两层之间
+    for (int k = 0; k < SizeLev - 1; k++)
+    {
+        int IdxA = TimeBase + k * StrideLev + Lat0 * SizeLon + Lon0;
+        int IdxB = TimeBase + (k + 1) * StrideLev + Lat0 * SizeLon + Lon0;
+        float HA = {Symbol}_BufGeo[IdxA] / 1000.0;
+        float HB = {Symbol}_BufGeo[IdxB] / 1000.0;
+        float HLo = min(HA, HB);
+        float HHi = max(HA, HB);
+
+        if (SampleAltKm >= HLo && SampleAltKm <= HHi)
+        {
+            Lev0 = k;
+            Lev1 = k + 1;
+            float Den = max(abs(HB - HA), 1e-6);
+            AlphaLev = saturate((SampleAltKm - HA) / (HB - HA));
+            // 若 HA>HB（降序），上面公式仍给出从 A→B 的权重
+            if (HB < HA)
+            {
+                AlphaLev = saturate((SampleAltKm - HA) / (HB - HA));
+            }
+            return;
+        }
+    }
+
+    // 夹紧到最低/最高层
+    int Idx0 = TimeBase + Lat0 * SizeLon + Lon0;
+    int IdxN = TimeBase + (SizeLev - 1) * StrideLev + Lat0 * SizeLon + Lon0;
+    float H0 = {Symbol}_BufGeo[Idx0] / 1000.0;
+    float HN = {Symbol}_BufGeo[IdxN] / 1000.0;
+    if (SampleAltKm <= min(H0, HN))
+    {
+        Lev0 = (H0 <= HN) ? 0 : (SizeLev - 1);
+        Lev1 = Lev0;
+        AlphaLev = 0.0;
+    }
+    else
+    {
+        Lev0 = (HN >= H0) ? (SizeLev - 1) : 0;
+        Lev1 = Lev0;
+        AlphaLev = 0.0;
+    }
+}
+
+void GetWindDataAtLocation_{Symbol}(float3 CurrentPos, float ParticleAge, float TimeSpeed, out float3 OutVel, out float OutTemp, out bool OutIsValid)
+{
+
+    OutVel = float3(0,0,0);
+    OutTemp = 0.0;
+    OutIsValid = false;
+
+
+    int SizeLev = {Symbol}_DimensionCounts.x;
+    int SizeLat = {Symbol}_DimensionCounts.y;
+    int SizeLon = {Symbol}_DimensionCounts.z;
+    int MaxTime = {Symbol}_DimensionCounts.w; 
+
+
+    double3 WorldCenter;
+    WorldCenter.x = asdouble((uint){Symbol}_WorldCenterEcefXPacked.x, (uint){Symbol}_WorldCenterEcefXPacked.y);
+    WorldCenter.y = asdouble((uint){Symbol}_WorldCenterEcefYPacked.x, (uint){Symbol}_WorldCenterEcefYPacked.y);
+    WorldCenter.z = asdouble((uint){Symbol}_WorldCenterEcefZPacked.x, (uint){Symbol}_WorldCenterEcefZPacked.y);
+
+    double3 Ecef = UnrealToEcef(double3(CurrentPos), WorldCenter);
+    double LatDeg, LonDeg, AltKmVis;
+    EcefToGeodetic(Ecef, LatDeg, LonDeg, AltKmVis);
+
+    // 位置被垂直夸张过，采样前还原成真实高度
+    float Exag = max({Symbol}_VerticalExaggeration, 1.0);
+    float SampleAltKm = (float)AltKmVis / Exag;
+
+
+    float LatBoundLo = min({Symbol}_BoundsMin.x, {Symbol}_BoundsMax.x);
+    float LatBoundHi = max({Symbol}_BoundsMin.x, {Symbol}_BoundsMax.x);
+    float LonBoundLo = min({Symbol}_BoundsMin.y, {Symbol}_BoundsMax.y);
+    float LonBoundHi = max({Symbol}_BoundsMin.y, {Symbol}_BoundsMax.y);
+    float AltBoundLo = min({Symbol}_BoundsMin.z, {Symbol}_BoundsMax.z);
+    float AltBoundHi = max({Symbol}_BoundsMin.z, {Symbol}_BoundsMax.z);
+
+    if (LatDeg < LatBoundLo || LatDeg > LatBoundHi ||
+        LonDeg < LonBoundLo || LonDeg > LonBoundHi ||
+        SampleAltKm < AltBoundLo || SampleAltKm > AltBoundHi)
+    {
+        return;
+    }
+    // Valid only after all interpolation contributors have passed finite checks.
+
+    float Lat0Val = {Symbol}_BufLat[0];
+    float Lat1Val = {Symbol}_BufLat[max(SizeLat - 1, 0)];
+    float Lon0Val = {Symbol}_BufLon[0];
+    float Lon1Val = {Symbol}_BufLon[max(SizeLon - 1, 0)];
+    float LatSpan = Lat1Val - Lat0Val;
+    float LonSpan = Lon1Val - Lon0Val;
+
+    float FIdx_Lat = (abs(LatSpan) < 1e-8)
+        ? 0.0
+        : clamp(((float)LatDeg - Lat0Val) / LatSpan * (float)max(SizeLat - 1, 1), 0.0, (float)SizeLat - 1.001);
+    float FIdx_Lon = (abs(LonSpan) < 1e-8)
+        ? 0.0
+        : clamp(((float)LonDeg - Lon0Val) / LonSpan * (float)max(SizeLon - 1, 1), 0.0, (float)SizeLon - 1.001);
+
+    int Lat0 = (int)FIdx_Lat;
+    int Lon0 = (int)FIdx_Lon;
+    float b = frac(FIdx_Lat);
+    float a = frac(FIdx_Lon);
+
+
+    // The actor supplies the bracket from the real UTC axis. Particle lifetimes do not reset data time.
+    int TimeA = clamp({Symbol}_FrameA, 0, MaxTime - 1);
+    int TimeB = clamp({Symbol}_FrameB, 0, MaxTime - 1);
+    float AlphaTime = saturate({Symbol}_FrameAlpha);
+
+
+    int StrideTime = SizeLev * SizeLat * SizeLon;
+    int StrideLev  = SizeLat * SizeLon;
+    int StartOffsetA = TimeA * StrideTime;
+    int StartOffsetB = TimeB * StrideTime;
+
+    int Lev0 = 0;
+    int Lev1 = 0;
+    float AlphaLev = 0.0;
+    FindLayerBracket_{Symbol}(StartOffsetA, Lat0, Lon0, SampleAltKm, SizeLev, StrideLev, SizeLon, Lev0, Lev1, AlphaLev);
+
+    float U0, V0, W0, T0;
+    float U1, V1, W1, T1;
+    SampleLayerUVW_{Symbol}(StartOffsetA, Lev0, Lat0, Lon0, a, b, StrideLev, SizeLon, U0, V0, W0, T0);
+    SampleLayerUVW_{Symbol}(StartOffsetA, Lev1, Lat0, Lon0, a, b, StrideLev, SizeLon, U1, V1, W1, T1);
+    float UA = lerp(U0, U1, AlphaLev);
+    float VA = lerp(V0, V1, AlphaLev);
+    float WA = lerp(W0, W1, AlphaLev);
+    float TempA = lerp(T0, T1, AlphaLev);
+
+    SampleLayerUVW_{Symbol}(StartOffsetB, Lev0, Lat0, Lon0, a, b, StrideLev, SizeLon, U0, V0, W0, T0);
+    SampleLayerUVW_{Symbol}(StartOffsetB, Lev1, Lat0, Lon0, a, b, StrideLev, SizeLon, U1, V1, W1, T1);
+    float UB = lerp(U0, U1, AlphaLev);
+    float VB = lerp(V0, V1, AlphaLev);
+    float WB = lerp(W0, W1, AlphaLev);
+    float TempB = lerp(T0, T1, AlphaLev);
+
+    float U = lerp(UA, UB, AlphaTime);
+    float V = lerp(VA, VB, AlphaTime);
+    float W = lerp(WA, WB, AlphaTime);
+    float Temp = lerp(TempA, TempB, AlphaTime);
+    if (!all(isfinite(float4(U,V,W,Temp)))) return;
+    OutIsValid = true;
+    ExaggerateUVW_{Symbol}(U, V, W);
+    // No layer heights exist: physical W cannot be converted to layer displacement.
+    if ({Symbol}_LayerIndexMode != 0) W = 0;
+
+
+    OutTemp = Temp;
+
+    float3 Up = normalize(float3(Ecef)); 
+    float3 East = (abs(Up.z) > 0.999) ? float3(1,0,0) : normalize(cross(float3(0,0,1), Up));
+    float3 North = cross(Up, East);
+    
+    float3 WindEcef = U * East + V * North + W * Up; 
+    
+    double3 UpR = Normalize3(WorldCenter * JX_ONE_OVER_RADII_SQUARED);
+    double3 EastR = double3(-WorldCenter.y, WorldCenter.x, 0.0);
+    EastR = (Length3(EastR) < 1e-10) ? double3(1,0,0) : Normalize3(EastR);
+    double3 NorthR = Cross3(UpR, EastR);
+    
+    OutVel.x = dot(WindEcef, float3(EastR));
+    OutVel.y = dot(WindEcef, float3(-NorthR));
+    OutVel.z = dot(WindEcef, float3(UpR));
+    
+    OutVel *= 100.0;
+    OutVel *= SpeedVizScale_{Symbol}();
+}
+
+// 带水平风速 OutSpeed(m/s)，供流线上色；旧图继续用 GetWindDataAtLocation
+void GetWindDataAtLocationWithSpeed_{Symbol}(float3 CurrentPos, float ParticleAge, float TimeSpeed, out float3 OutVel, out float OutTemp, out float OutSpeed, out bool OutIsValid)
+{
+    GetWindDataAtLocation_{Symbol}(CurrentPos, ParticleAge, TimeSpeed, OutVel, OutTemp, OutIsValid);
+    // 从已算好的 Unreal 速度反推水平风速不精确；再采一次 U/V 太贵。
+    // 用 |OutVel| 的水平分量近似：OutVel 已是 cm/s，且含垂直分量。
+    // 更稳妥：直接再算 sqrt(U^2+V^2) —— 下面用速度 XY 近似 /100。
+    OutSpeed = length(OutVel.xy) * 0.01; // cm/s → m/s（水平）
+}
+
+
+void GetWindDataByIndex_{Symbol}(int Index,int TimeIndex, out float3 OutUnrealPos, out float3 OutUnrealVel, out float OutTemp)
+{
+    int SizeLev = {Symbol}_DimensionCounts.x;
+    int SizeLat = {Symbol}_DimensionCounts.y;
+    int SizeLon = {Symbol}_DimensionCounts.z;
+    int MaxTime = max({Symbol}_DimensionCounts.w, 1);
+
+    // 粒子铺满 Lev×Lat×Lon（NC 全部高度层）
+    int SpatialCount = SizeLev * SizeLat * SizeLon;
+    if (SpatialCount <= 0 || Index < 0)
+    {
+        OutUnrealPos = float3(0,0,0);
+        OutUnrealVel = float3(0,0,0);
+        OutTemp = 0;
+        return;
+    }
+
+    int SampleIndex = (int)(((uint)Index * 2654435761u) % (uint)SpatialCount);
+    int SafeTimeIdx = clamp({Symbol}_FrameA, 0, MaxTime - 1);
+    if (SafeTimeIdx < 0) SafeTimeIdx += MaxTime;
+
+    int LayerSize = SizeLat * SizeLon;
+    int Idx_Lon = SampleIndex % SizeLon;
+    int Rem = SampleIndex / SizeLon;
+    int Idx_Lat = Rem % SizeLat;
+
+    // Do not seed stationary particles in missing/outside-grid samples.
+    bool FoundValid = false;
+    for (int Attempt=0; Attempt<32; ++Attempt) {
+        uint IA=(uint)SafeTimeIdx*(uint)SpatialCount+(uint)SampleIndex;
+        uint IB=(uint)clamp({Symbol}_FrameB,0,MaxTime-1)*(uint)SpatialCount+(uint)SampleIndex;
+        if (all(isfinite(float4({Symbol}_BufU[IA],{Symbol}_BufV[IA],{Symbol}_BufW[IA],{Symbol}_BufTemp[IA]))) &&
+            all(isfinite(float4({Symbol}_BufU[IB],{Symbol}_BufV[IB],{Symbol}_BufW[IB],{Symbol}_BufTemp[IB])))) { FoundValid=true; break; }
+        SampleIndex=(int)(((uint)SampleIndex+104729u)%(uint)SpatialCount);
+    }
+    if (!FoundValid) { OutUnrealPos=float3(0,0,-1e10);OutUnrealVel=0;OutTemp=0;return; }
+    Idx_Lon=SampleIndex%SizeLon; Idx_Lat=(SampleIndex/SizeLon)%SizeLat;
+    float RawLat = {Symbol}_BufLat[Idx_Lat];
+    float RawLon = {Symbol}_BufLon[Idx_Lon];
+
+    uint FlatIndex = (uint)SafeTimeIdx * (uint)SpatialCount + (uint)SampleIndex;
+    float HeightKm = {Symbol}_BufGeo[FlatIndex] / 1000.0;
+    float RawU = {Symbol}_BufU[FlatIndex];
+    float RawV = {Symbol}_BufV[FlatIndex];
+    float RawW = {Symbol}_BufW[FlatIndex];
+    OutTemp = {Symbol}_BufTemp[FlatIndex];
+    uint NextIndex=(uint)clamp({Symbol}_FrameB,0,MaxTime-1)*(uint)SpatialCount+(uint)SampleIndex;
+    RawU=lerp(RawU,{Symbol}_BufU[NextIndex],{Symbol}_FrameAlpha);
+    RawV=lerp(RawV,{Symbol}_BufV[NextIndex],{Symbol}_FrameAlpha);
+    RawW=lerp(RawW,{Symbol}_BufW[NextIndex],{Symbol}_FrameAlpha);
+    OutTemp=lerp(OutTemp,{Symbol}_BufTemp[NextIndex],{Symbol}_FrameAlpha);
+    ExaggerateUVW_{Symbol}(RawU, RawV, RawW);
+    if ({Symbol}_LayerIndexMode != 0) RawW=0;
+
+
+    double3 WorldCenter;
+    WorldCenter.x = asdouble((uint){Symbol}_WorldCenterEcefXPacked.x, (uint){Symbol}_WorldCenterEcefXPacked.y);
+    WorldCenter.y = asdouble((uint){Symbol}_WorldCenterEcefYPacked.x, (uint){Symbol}_WorldCenterEcefYPacked.y);
+    WorldCenter.z = asdouble((uint){Symbol}_WorldCenterEcefZPacked.x, (uint){Symbol}_WorldCenterEcefZPacked.y);
+
+    float VisAltKm = HeightKm * max({Symbol}_VerticalExaggeration, 1.0);
+    double3 Ecef = GeodeticToEcef((double)RawLat, (double)RawLon, (double)VisAltKm);
+    double3 Unreal = EcefToUnreal(Ecef, WorldCenter);
+    OutUnrealPos = float3(Unreal.x, Unreal.y, Unreal.z) / {Symbol}_UnrealPositionScaleInv;
+
+    float3 Up = normalize(float3(Ecef));
+    float3 East = (abs(Up.z) > 0.999) ? float3(1,0,0) : normalize(cross(float3(0,0,1), Up));
+    float3 North = cross(Up, East);
+    float3 WindEcef = RawU * East + RawV * North + RawW * Up;
+
+    double3 UpR = Normalize3(WorldCenter * JX_ONE_OVER_RADII_SQUARED);
+    double3 EastR = double3(-WorldCenter.y, WorldCenter.x, 0.0);
+    EastR = (Length3(EastR) < 1e-10) ? double3(1,0,0) : Normalize3(EastR);
+    double3 NorthR = Cross3(UpR, EastR);
+
+    OutUnrealVel.x = dot(WindEcef, float3(EastR));
+    OutUnrealVel.y = dot(WindEcef, float3(-NorthR));
+    OutUnrealVel.z = dot(WindEcef, float3(UpR));
+    OutUnrealVel *= 100.0;
+    OutUnrealVel *= SpeedVizScale_{Symbol}();
+}
+
+void GetWindDataByIndexWithSpeed_{Symbol}(int Index, int TimeIndex, out float3 OutUnrealPos, out float3 OutUnrealVel, out float OutTemp, out float OutSpeed)
+{
+    GetWindDataByIndex_{Symbol}(Index, TimeIndex, OutUnrealPos, OutUnrealVel, OutTemp);
+    OutSpeed = length(OutUnrealVel.xy) * 0.01;
+}
+
